@@ -155,11 +155,53 @@ const CandidateDetails = ({ candidate, onBack }) => {
                     <p className="text-gray-800">{q.question}</p>
                   </div>
 
-                  <div className="bg-gray-50 rounded-lg p-3 mb-2">
-                    <p className="text-sm text-gray-700">
-                      <strong>Answer:</strong> {q.answer || '(No answer provided)'}
-                    </p>
-                  </div>
+                  {/* MCQ Options */}
+                  {q.options && q.options.length > 0 && (
+                    <div className="mb-2 space-y-2">
+                      {q.options.map((option, optIndex) => {
+                        const isSelected = parseInt(q.answer) === optIndex;
+                        const isCorrect = q.correctAnswer === optIndex;
+                        return (
+                          <div
+                            key={optIndex}
+                            className={`rounded-lg p-3 border-2 ${
+                              isSelected && isCorrect
+                                ? 'bg-green-50 border-green-500'
+                                : isSelected && !isCorrect
+                                ? 'bg-red-50 border-red-500'
+                                : isCorrect
+                                ? 'bg-green-50 border-green-300'
+                                : 'bg-gray-50 border-gray-200'
+                            }`}
+                          >
+                            <span className="font-semibold mr-2">
+                              {String.fromCharCode(65 + optIndex)}.
+                            </span>
+                            <span>{option}</span>
+                            {isSelected && (
+                              <Tag color={isCorrect ? 'success' : 'error'} className="ml-2">
+                                {isCorrect ? 'Selected ✓' : 'Selected ✗'}
+                              </Tag>
+                            )}
+                            {!isSelected && isCorrect && (
+                              <Tag color="success" className="ml-2">
+                                Correct Answer
+                              </Tag>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Fallback for non-MCQ */}
+                  {(!q.options || q.options.length === 0) && (
+                    <div className="bg-gray-50 rounded-lg p-3 mb-2">
+                      <p className="text-sm text-gray-700">
+                        <strong>Answer:</strong> {q.answer || '(No answer provided)'}
+                      </p>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between bg-white border border-gray-200 rounded-lg p-3">
                     <div>

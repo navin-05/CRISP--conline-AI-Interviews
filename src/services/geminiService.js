@@ -91,7 +91,7 @@ ${fileContent}`;
 
       const prompt = `You are an expert technical interviewer for a Full Stack Developer role (React/Node.js).
 
-Generate ONE UNIQUE ${difficulty.toUpperCase()} difficulty interview question about ${spec.description}.
+Generate ONE UNIQUE ${difficulty.toUpperCase()} difficulty multiple-choice question about ${spec.description}.
 
 CRITICAL REQUIREMENTS:
 - The question MUST be completely different from any previously asked questions
@@ -100,16 +100,28 @@ CRITICAL REQUIREMENTS:
 - For ${difficulty} level, make it appropriate for that skill level
 - Use different topics, concepts, and wording than previous questions
 - Generate a truly unique question (Session ID: ${Date.now()})
+- Create 4 options (A, B, C, D) with only ONE correct answer
+- Make the incorrect options plausible but clearly wrong to an expert
 
 Return ONLY a valid JSON object with this exact structure:
 {
   "question": "Your UNIQUE question here (DO NOT include any numbers or IDs in the question text)",
   "difficulty": "${difficulty}",
   "timeLimit": ${spec.timeLimit},
+  "options": [
+    "Option A text",
+    "Option B text",
+    "Option C text",
+    "Option D text"
+  ],
+  "correctAnswer": 0,
   "expectedKeywords": ["keyword1", "keyword2", "keyword3"]
 }
 
-IMPORTANT: The "question" field should contain ONLY the interview question text, no IDs or timestamps.
+IMPORTANT: 
+- The "question" field should contain ONLY the interview question text, no IDs or timestamps.
+- "correctAnswer" should be the index (0-3) of the correct option in the options array.
+- Make sure options are shuffled and the correct answer isn't always in the same position.
 
 Do not include any markdown formatting, code blocks, or additional text.${previousQuestionsText}`;
 
@@ -137,6 +149,8 @@ Do not include any markdown formatting, code blocks, or additional text.${previo
         question: cleanQuestion,
         difficulty: questionData.difficulty,
         timeLimit: questionData.timeLimit,
+        options: questionData.options || [],
+        correctAnswer: questionData.correctAnswer,
         expectedKeywords: questionData.expectedKeywords || [],
         answer: null,
         timeSpent: 0,
@@ -155,28 +169,36 @@ Do not include any markdown formatting, code blocks, or additional text.${previo
     }
 
     try {
-      const prompt = `You are an expert technical interviewer evaluating a candidate's answer.
+      // For MCQ, check if answer is correct
+      const isCorrect = parseInt(answer) === question.correctAnswer;
+      const selectedOption = question.options[parseInt(answer)];
+      const correctOption = question.options[question.correctAnswer];
+
+      const prompt = `You are an expert technical interviewer evaluating a candidate's multiple-choice answer.
 
 Question: ${question.question}
 Difficulty: ${question.difficulty}
-Expected Keywords: ${question.expectedKeywords.join(', ')}
+Options:
+${question.options.map((opt, idx) => `${idx}. ${opt}`).join('\n')}
+
+Correct Answer: ${question.correctAnswer} - ${correctOption}
+Candidate Selected: ${answer} - ${selectedOption}
+Is Correct: ${isCorrect ? 'YES' : 'NO'}
 Time Limit: ${question.timeLimit} seconds
 Time Taken: ${timeSpent} seconds
-
-Candidate's Answer: ${answer || '(No answer provided)'}
 
 Evaluate the answer and return ONLY a valid JSON object with this exact structure:
 {
   "score": <number between 0-10>,
-  "feedback": "<brief 1-2 sentence feedback>",
+  "feedback": "<brief 1-2 sentence feedback explaining why the answer is correct/incorrect>",
   "keyPointsCovered": <number of key points covered>
 }
 
-Scoring criteria:
-- Correctness and accuracy (0-4 points)
-- Completeness (0-3 points)
-- Clarity and communication (0-2 points)
-- Time efficiency bonus (0-1 point if answered well within time limit)
+Scoring criteria for MCQ:
+- Correct answer: 8 points base score
+- Incorrect answer: 0 points base score
+- Time efficiency bonus: +2 points if answered quickly (within 50% of time limit)
+- Maximum score: 10 points
 
 Do not include any markdown formatting, code blocks, or additional text.`;
 

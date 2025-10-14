@@ -9,48 +9,38 @@ const { TextArea } = Input;
 
 const InterviewChat = ({ apiKey, onComplete }) => {
   const dispatch = useDispatch();
-  const { profile, questions, currentQuestionIndex } = useSelector((state) => state.candidate);
+  const { profile, questions } = useSelector((state) => state.candidate);
   
   const [currentAnswer, setCurrentAnswer] = useState('');
   const [timeLeft, setTimeLeft] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [startTime, setStartTime] = useState(null);
-  const [selectedQuestionIndex, setSelectedQuestionIndex] = useState(null);
   const [timerStarted, setTimerStarted] = useState(false);
+  const [questionSelected, setQuestionSelected] = useState(false);
   
   const timerRef = useRef(null);
   const chatEndRef = useRef(null);
 
-  const currentQuestion = questions[currentQuestionIndex];
+  // Always show the last unanswered question (most recently generated)
+  const currentQuestion = questions.find(q => q.answer === null) || questions[questions.length - 1];
+  const currentQuestionIndex = questions.findIndex(q => q.answer === null);
   const totalQuestions = 6;
   const questionSequence = ['easy', 'easy', 'medium', 'medium', 'hard', 'hard'];
 
+  // Generate first question on mount
   useEffect(() => {
     if (questions.length === 0) {
       generateNextQuestion();
     }
   }, []);
 
-  // Auto-generate next question when current batch is answered
+  // Initialize timer for current question
   useEffect(() => {
-    const unansweredCount = questions.filter(q => q.answer === null).length;
-    const answeredCount = questions.filter(q => q.answer !== null).length;
-    
-    // If we have answered questions and no unanswered ones, but haven't reached 6 total
-    if (answeredCount > 0 && unansweredCount === 0 && questions.length < totalQuestions && !isGenerating) {
-      generateNextQuestion();
-    }
-  }, [questions, isGenerating]);
-
-  // Initialize time when question is selected, but don't start timer
-  useEffect(() => {
-    if (selectedQuestionIndex !== null && questions[selectedQuestionIndex]) {
-      const selectedQ = questions[selectedQuestionIndex];
-      if (selectedQ.answer === null) {
-        setTimeLeft(selectedQ.timeLimit);
-        setTimerStarted(false); // Reset timer started flag
-      }
+    if (currentQuestion && currentQuestion.answer === null) {
+      setTimeLeft(currentQuestion.timeLimit);
+      setTimerStarted(false);
+      setQuestionSelected(false);
     }
 
     return () => {
@@ -58,7 +48,7 @@ const InterviewChat = ({ apiKey, onComplete }) => {
         clearInterval(timerRef.current);
       }
     };
-  }, [selectedQuestionIndex]);
+  }, [currentQuestionIndex, questions.length]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -150,31 +140,31 @@ const InterviewChat = ({ apiKey, onComplete }) => {
     
     setIsSubmitting(true);
     try {
-      // Save answer for the selected question
+      // Save answer for the current question
       dispatch(answerQuestion({
-        questionIndex: selectedQuestionIndex,
+        questionIndex: currentQuestionIndex,
         answer: currentAnswer,
         timeSpent
       }));
 
       // Score the answer
       geminiService.initialize(apiKey);
-      const selectedQuestion = questions[selectedQuestionIndex];
       const scoreData = await geminiService.scoreAnswer(
-        selectedQuestion,
+        currentQuestion,
         currentAnswer,
         timeSpent
       );
 
       dispatch(scoreQuestion({
-        questionIndex: selectedQuestionIndex,
+        questionIndex: currentQuestionIndex,
         score: scoreData.score,
         feedback: scoreData.feedback
       }));
 
-      // Clear current answer and selection IMMEDIATELY
+      // Clear current answer
       setCurrentAnswer('');
-      setSelectedQuestionIndex(null);
+      setTimerStarted(false);
+      setQuestionSelected(false);
       
       // Clear timer
       if (timerRef.current) {
@@ -182,24 +172,12 @@ const InterviewChat = ({ apiKey, onComplete }) => {
       }
 
       // Check if all questions are answered
-      const allAnswered = questions.every((q, idx) => {
-        if (idx === selectedQuestionIndex) return true; // Current question just answered
-        return q.answer !== null;
-      });
-
-      if (allAnswered && questions.length >= totalQuestions) {
+      if (questions.length >= totalQuestions) {
         // All 6 questions answered, complete interview
         await handleCompleteInterview();
-      } else if (questions.length < totalQuestions) {
-        // Generate next question if needed
-        const unansweredCount = questions.filter((q, idx) => 
-          idx === selectedQuestionIndex ? false : q.answer === null
-        ).length;
-        
-        // Generate if no unanswered questions remain
-        if (unansweredCount === 0) {
-          await generateNextQuestion();
-        }
+      } else {
+        // Generate next question
+        await generateNextQuestion();
       }
     } catch (error) {
       console.error('Error submitting answer:', error);
@@ -210,8 +188,7 @@ const InterviewChat = ({ apiKey, onComplete }) => {
   };
 
   const handleAutoSubmit = async () => {
-    const questionToSubmit = questions[selectedQuestionIndex];
-    if (!questionToSubmit || questionToSubmit.answer !== null || isSubmitting) return;
+    if (!currentQuestion || currentQuestion.answer !== null || isSubmitting) return;
     
     message.warning('⏰ Time\'s up! Auto-submitting your answer...', 2);
     
@@ -277,55 +254,52 @@ const InterviewChat = ({ apiKey, onComplete }) => {
       {/* Chat Area */}
       <div className="flex-1 bg-white rounded-lg shadow-sm p-6 overflow-y-auto mb-4">
         <div className="space-y-6">
-          {questions.map((q, index) => (
-            <div key={q.id}>
+          {/* Show only current question */}
+          {currentQuestion && (
+            <div>
               {/* Question */}
               <div className="flex gap-3 mb-4">
                 <div className="w-8 h-8 bg-primary-500 rounded-full flex items-center justify-center flex-shrink-0">
-                  <span className="text-white text-sm font-bold">Q{index + 1}</span>
+                  <span className="text-white text-sm font-bold">Q{currentQuestionIndex + 1}</span>
                 </div>
                 <div className="flex-1">
-                  <div className={`rounded-lg p-4 border-2 transition-all ${
-                    selectedQuestionIndex === index 
-                      ? 'bg-primary-100 border-primary-500 shadow-md' 
-                      : 'bg-primary-50 border-transparent'
-                  }`}>
+                  <div className="rounded-lg p-4 border-2 bg-primary-100 border-primary-500 shadow-md">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
-                        <Tag color={getDifficultyColor(q.difficulty)} className="text-xs font-semibold">
-                          {q.difficulty.toUpperCase()}
+                        <Tag color={getDifficultyColor(currentQuestion.difficulty)} className="text-xs font-semibold">
+                          {currentQuestion.difficulty.toUpperCase()}
                         </Tag>
                         <span className="text-xs text-gray-600 font-medium">
-                          ⏱️ {q.timeLimit}s
+                          ⏱️ {currentQuestion.timeLimit}s
                         </span>
                       </div>
-                      {q.answer === null && (
+                      {currentQuestion.answer === null && !questionSelected && (
                         <Button
-                          type={selectedQuestionIndex === index ? "primary" : "default"}
+                          type="primary"
                           size="small"
                           onClick={() => {
-                            setSelectedQuestionIndex(index);
-                            setTimeLeft(q.timeLimit);
-                            setCurrentAnswer(''); // Clear previous answer
-                            setTimerStarted(false); // Reset timer
-                            if (timerRef.current) {
-                              clearInterval(timerRef.current);
-                            }
+                            setQuestionSelected(true);
+                            setTimerStarted(true);
+                            setStartTime(Date.now());
+                            startTimer();
                           }}
                           className="font-semibold"
                         >
-                          {selectedQuestionIndex === index ? '✓ Selected' : 'Select to Answer'}
+                          Select to Answer
                         </Button>
                       )}
+                      {currentQuestion.answer === null && questionSelected && (
+                        <Tag color="green" className="font-semibold">
+                          ✓ Answering Now
+                        </Tag>
+                      )}
                     </div>
-                    <p className="text-gray-800 text-base leading-relaxed">{q.question}</p>
+                    <p className="text-gray-800 text-base leading-relaxed">{currentQuestion.question}</p>
                   </div>
                 </div>
               </div>
-
-              {/* Answer bubble removed - candidate won't see their answers during interview */}
             </div>
-          ))}
+          )}
 
           {isGenerating && (
             <div className="flex gap-3">
@@ -346,7 +320,7 @@ const InterviewChat = ({ apiKey, onComplete }) => {
       </div>
 
       {/* Answer Input */}
-      {selectedQuestionIndex !== null && questions[selectedQuestionIndex] && questions[selectedQuestionIndex].answer === null && !isGenerating && (
+      {currentQuestion && currentQuestion.answer === null && !isGenerating && questionSelected && (
         <div className="bg-gradient-to-br from-white to-blue-50 rounded-lg shadow-lg border-2 border-primary-300 p-6">
           {/* Timer Header */}
           <div className="flex items-center justify-between mb-4 pb-4 border-b-2 border-primary-200">
@@ -356,19 +330,16 @@ const InterviewChat = ({ apiKey, onComplete }) => {
               </div>
               <div>
                 <div className="text-xs text-gray-600 font-medium">
-                  {timerStarted ? 'Time Remaining' : 'Ready to Start'}
+                  Time Remaining
                 </div>
-                <div className="text-2xl font-bold" style={{ color: timerStarted ? getTimerColor() : '#10B981' }}>
-                  {timerStarted 
-                    ? `${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, '0')}`
-                    : 'Start typing...'
-                  }
+                <div className="text-2xl font-bold" style={{ color: getTimerColor() }}>
+                  {`${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, '0')}`}
                 </div>
               </div>
             </div>
             <Progress
               type="circle"
-              percent={(timeLeft / questions[selectedQuestionIndex].timeLimit) * 100}
+              percent={(timeLeft / currentQuestion.timeLimit) * 100}
               width={60}
               strokeWidth={8}
               strokeColor={getTimerColor()}
@@ -380,37 +351,38 @@ const InterviewChat = ({ apiKey, onComplete }) => {
             />
           </div>
 
-          {/* Answer Input */}
+          {/* Answer Options */}
           <div className="mb-4">
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              📝 Your Answer:
+            <label className="block text-sm font-semibold text-gray-700 mb-3">
+              📝 Select Your Answer:
             </label>
-            <TextArea
+            <Radio.Group
               value={currentAnswer}
-              onChange={(e) => {
-                const newValue = e.target.value;
-                setCurrentAnswer(newValue);
-                
-                // Start timer when first character is typed
-                if (!timerStarted && newValue.length === 1) {
-                  setTimerStarted(true);
-                  setStartTime(Date.now());
-                  startTimer();
-                }
-              }}
-              placeholder="Type your detailed answer here... Be specific and thorough."
-              rows={6}
-              className="text-base"
+              onChange={(e) => setCurrentAnswer(e.target.value)}
               disabled={isSubmitting}
-              style={{
-                borderRadius: '8px',
-                borderColor: '#0ea5e9',
-                fontSize: '15px'
-              }}
-            />
-            <div className="flex items-center justify-between mt-2">
+              className="w-full"
+            >
+              <div className="space-y-3">
+                {currentQuestion.options && currentQuestion.options.map((option, index) => (
+                  <Radio
+                    key={index}
+                    value={index.toString()}
+                    className="w-full"
+                    style={{ display: 'block' }}
+                  >
+                    <div className="p-3 rounded-lg border-2 border-gray-200 hover:border-primary-400 hover:bg-primary-50 transition-all cursor-pointer ml-2">
+                      <span className="font-semibold text-primary-600 mr-2">
+                        {String.fromCharCode(65 + index)}.
+                      </span>
+                      <span className="text-gray-800">{option}</span>
+                    </div>
+                  </Radio>
+                ))}
+              </div>
+            </Radio.Group>
+            <div className="flex items-center justify-between mt-3">
               <span className="text-xs text-gray-500">
-                {currentAnswer.length} characters
+                {currentAnswer !== '' ? `Selected: Option ${String.fromCharCode(65 + parseInt(currentAnswer))}` : 'No option selected'}
               </span>
               <span className="text-xs text-gray-500">
                 Question {currentQuestionIndex + 1} of {totalQuestions}
@@ -423,7 +395,7 @@ const InterviewChat = ({ apiKey, onComplete }) => {
             type="primary"
             size="large"
             onClick={handleSubmitAnswer}
-            disabled={isSubmitting || !currentAnswer.trim()}
+            disabled={isSubmitting || currentAnswer === ''}
             loading={isSubmitting}
             icon={<Send className="w-5 h-5" />}
             className="w-full h-12 text-base font-semibold"
@@ -434,20 +406,6 @@ const InterviewChat = ({ apiKey, onComplete }) => {
           >
             {isSubmitting ? 'Submitting...' : 'Submit Answer & Continue'}
           </Button>
-        </div>
-      )}
-      
-      {/* Instruction when no question selected */}
-      {!isGenerating && selectedQuestionIndex === null && questions.some(q => q.answer === null) && (
-        <div className="bg-gradient-to-r from-blue-50 to-cyan-50 border-2 border-blue-300 rounded-lg p-6 text-center">
-          <AlertCircle className="w-12 h-12 text-blue-600 mx-auto mb-3" />
-          <h3 className="text-lg font-semibold text-gray-800 mb-2">Select Any Question to Answer</h3>
-          <p className="text-gray-600 mb-2">
-            Click the <strong>"Select to Answer"</strong> button next to any unanswered question to start the timer.
-          </p>
-          <p className="text-sm text-gray-500">
-            💡 You can answer questions in any order you prefer!
-          </p>
         </div>
       )}
     </div>
